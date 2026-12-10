@@ -7586,9 +7586,12 @@ function _calcMetaProgress(m) {
   if (m.tipo === 'faturamento') {
     if (m.anoEvento) {
       var eventos = loadEventos();
+      var iniTsF = new Date(m.ini).getTime();
+      var fimTsF = new Date(m.fim + 'T23:59:59').getTime();
       atual = todasReceitas.filter(function(i) {
         if (!i.eventoOnly) return false;
-        if ((i.vencimento||'') < m.ini || (i.vencimento||'') > m.fim) return false;
+        var criadoEm = i.criadoEm || 0;
+        if (criadoEm < iniTsF || criadoEm > fimTsF) return false;
         var ev = eventos.find(function(e){ return e.id === i.eventoId; });
         return ev && ev.data && new Date(ev.data+'T12:00:00').getFullYear() === m.anoEvento;
       }).reduce(function(s,i){ return s + (+i.valor||0); }, 0);
@@ -7601,9 +7604,12 @@ function _calcMetaProgress(m) {
       var eventosP  = loadEventos();
       var propostasP = loadPropostas();
       var servicosP  = loadServicos();
+      var iniTsP = new Date(m.ini).getTime();
+      var fimTsP = new Date(m.fim + 'T23:59:59').getTime();
       atual = todasReceitas.filter(function(i) {
         if (!i.eventoOnly) return false;
-        if ((i.vencimento||'') < m.ini || (i.vencimento||'') > m.fim) return false;
+        var criadoEm = i.criadoEm || 0;
+        if (criadoEm < iniTsP || criadoEm > fimTsP) return false;
         // Determine servTipo: use stored value or infer from proposal for old records
         var tipo = i.servTipo;
         if (!tipo) {
