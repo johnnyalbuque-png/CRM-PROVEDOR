@@ -6558,11 +6558,16 @@ function _confirmarLancarProposta(p, negId) {
   // Resolve each line's event and subtotal
   // Priority: linha.eventoId (user-selected per line) > s.eventoId (from service catalog)
   var gruposMap = {};
+  var tiposMap  = {}; // evId -> servTipo (patrocinio wins)
   linhas.forEach(function(linha) {
     var s    = servicos.find(function(x){ return x.id === linha.servId; });
     var evId = linha.eventoId || (s && s.eventoId) || '';
     var val  = +(linha.total) || (+(linha.valorUnit || 0) * +(linha.qty || 1));
-    if (evId) gruposMap[evId] = (gruposMap[evId] || 0) + val;
+    if (evId) {
+      gruposMap[evId] = (gruposMap[evId] || 0) + val;
+      var tipo = (s && s.tipo) || 'exposicao';
+      if (!tiposMap[evId] || tipo === 'patrocinio') tiposMap[evId] = tipo;
+    }
   });
 
   // Fallback: if no line values found, distribute p.total equally per line with event
@@ -6575,14 +6580,19 @@ function _confirmarLancarProposta(p, negId) {
     var nEv = evLinhas.length || linhas.length;
     var vpl = p.total / nEv;
     gruposMap = {};
+    tiposMap  = {};
     (evLinhas.length ? evLinhas : linhas).forEach(function(linha) {
       var s    = servicos.find(function(x){ return x.id === linha.servId; });
       var evId = linha.eventoId || (s && s.eventoId) || '';
-      if (evId) gruposMap[evId] = (gruposMap[evId] || 0) + vpl;
+      if (evId) {
+        gruposMap[evId] = (gruposMap[evId] || 0) + vpl;
+        var tipo = (s && s.tipo) || 'exposicao';
+        if (!tiposMap[evId] || tipo === 'patrocinio') tiposMap[evId] = tipo;
+      }
     });
   }
 
-  var grupoList = Object.keys(gruposMap).map(function(k){ return { evId: k, subtotal: gruposMap[k] }; });
+  var grupoList = Object.keys(gruposMap).map(function(k){ return { evId: k, subtotal: gruposMap[k], servTipo: tiposMap[k] || 'exposicao' }; });
   var parcStr = p.entrada
     ? 'Entrada de ' + fmtMoney(p.entrada) + ' + ' + p.entradaNParcelas + 'x de ' + fmtMoney(p.valorParcela)
     : (p.parcelas > 1 ? p.parcelas + 'x de ' + fmtMoney(p.valorParcela) : 'à vista');
@@ -6668,6 +6678,7 @@ function _confirmarLancarProposta(p, negId) {
       dataRecebimento: '', leadId: p.leadId, eventoId: g.evId,
       observacao: 'Proposta ' + p.numero, recorrencia: 'nenhuma',
       eventoOnly: true,
+      servTipo: g.servTipo,
       criadoPor: session ? session.nome : '—', criadoEm: Date.now(),
     });
   });
@@ -7587,12 +7598,27 @@ function _calcMetaProgress(m) {
     }
   } else if (m.tipo === 'patrocinio') {
     if (m.anoEvento) {
-      var eventosP = loadEventos();
-      // Usa receitas normais (não eventoOnly) com servTipo patrocinio + eventoId do ano correto
-      atual = receitas.filter(function(i) {
-        if (i.servTipo !== 'patrocinio') return false;
+      var eventosP  = loadEventos();
+      var propostasP = loadPropostas();
+      var servicosP  = loadServicos();
+      atual = todasReceitas.filter(function(i) {
+        if (!i.eventoOnly) return false;
         if ((i.vencimento||'') < m.ini || (i.vencimento||'') > m.fim) return false;
-        var ev = i.eventoId ? eventosP.find(function(e){ return e.id === i.eventoId; }) : null;
+        // Determine servTipo: use stored value or infer from proposal for old records
+        var tipo = i.servTipo;
+        if (!tipo) {
+          var propNum = i.observacao ? i.observacao.replace('Proposta ', '') : '';
+          var prop = propNum ? propostasP.find(function(p){ return p.numero === propNum; }) : null;
+          if (prop) {
+            var linhasP = prop.linhas || [];
+            tipo = linhasP.some(function(l){
+              var sv = servicosP.find(function(x){ return x.id === l.servId; });
+              return (l.servTipo === 'patrocinio') || (sv && sv.tipo === 'patrocinio');
+            }) ? 'patrocinio' : 'exposicao';
+          }
+        }
+        if (tipo !== 'patrocinio') return false;
+        var ev = eventosP.find(function(e){ return e.id === i.eventoId; });
         return ev && ev.data && new Date(ev.data+'T12:00:00').getFullYear() === m.anoEvento;
       }).reduce(function(s,i){ return s + (+i.valor||0); }, 0);
     } else {
