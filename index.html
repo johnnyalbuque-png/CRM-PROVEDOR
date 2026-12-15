@@ -4246,6 +4246,11 @@ function renderKanban() {
       }
       return true;
     });
+    sn.sort(function(a, b) {
+      var da = (a.followUp && a.followUp.data) ? a.followUp.data + (a.followUp.hora || '') : '9999-99-99';
+      var db = (b.followUp && b.followUp.data) ? b.followUp.data + (b.followUp.hora || '') : '9999-99-99';
+      return da < db ? -1 : da > db ? 1 : 0;
+    });
     var cards = sn.length
       ? sn.map(function(n) {
           var lead   = leads.find(function(l){ return l.id === n.leadId; }) || {};
