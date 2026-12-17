@@ -5878,17 +5878,41 @@ function showFinTab(tab) {
 function renderFinAnual() {
   var el = document.getElementById('finAnualPanel');
   if (!el) return;
-  var receitas = loadReceita().filter(function(i){ return !i.eventoOnly; });
+  var todasReceitas = loadReceita();
   var despesas = loadContasPagar();
+  var eventos  = loadEventos();
+
+  // Para cada negócio lançado, o valor correto por ano é o do evento (eventoOnly),
+  // agrupado pelo ano da data do evento. Receitas sem evento usam o ano do vencimento.
+  var recPorAno = {};
+  todasReceitas.forEach(function(i) {
+    var ano;
+    if (i.eventoOnly && i.eventoId) {
+      var ev = eventos.find(function(e){ return e.id === i.eventoId; });
+      ano = ev && ev.data ? ev.data.slice(0, 4) : (i.vencimento || '').slice(0, 4);
+    } else if (!i.eventoOnly) {
+      // Receita manual ou sem evento — usa vencimento, mas só se não tiver eventoOnly correspondente
+      // Verifica se existe um eventoOnly para o mesmo leadId/proposta (se sim, já foi contado acima)
+      var temEvOnly = todasReceitas.some(function(r){
+        return r.eventoOnly && r.leadId === i.leadId && r.observacao === i.observacao;
+      });
+      if (temEvOnly) return; // valor já contado pelo eventoOnly
+      ano = (i.vencimento || '').slice(0, 4);
+    } else {
+      return; // eventoOnly sem eventoId: ignora
+    }
+    if (!ano) return;
+    recPorAno[ano] = (recPorAno[ano] || 0) + (+i.valor || 0);
+  });
+
   var anosSet  = {};
-  receitas.forEach(function(i){ var a = (i.vencimento || '').slice(0,4); if (a) anosSet[a] = true; });
+  Object.keys(recPorAno).forEach(function(a){ anosSet[a] = true; });
   despesas.forEach(function(i){ var a = (i.vencimento || '').slice(0,4); if (a) anosSet[a] = true; });
   var anos = Object.keys(anosSet).sort();
   if (!anos.length) { el.innerHTML = ''; return; }
 
   var dados = anos.map(function(ano) {
-    var rec  = receitas.filter(function(i){ return (i.vencimento||'').startsWith(ano); })
-                       .reduce(function(s,i){ return s + (+i.valor||0); }, 0);
+    var rec  = recPorAno[ano] || 0;
     var desp = despesas.filter(function(i){ return (i.vencimento||'').startsWith(ano); })
                        .reduce(function(s,i){ return s + (+i.valor||0); }, 0);
     return { ano: ano, rec: rec, desp: desp, res: rec - desp };
