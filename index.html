@@ -3468,10 +3468,20 @@ leadForm.addEventListener('submit', async function(e) {
       setLeadExtra(saved.id, { tipo: data.tipo, segmento: data.segmento, cnpj: data.cnpj, criadoPor: criadoPor });
       saved.tipo = data.tipo; saved.segmento = data.segmento; saved.cnpj = data.cnpj; saved.criadoPor = criadoPor;
       leads.push(saved);
+      // Se veio do fluxo "Novo Negócio", reabre o modal e seleciona o lead
+      if (_negCreatingLead) {
+        _negCreatingLead = false;
+        render();
+        closeModal();
+        openNovaNegocioModal();
+        setTimeout(function(){ selectNegLead(saved.id); }, 100);
+        return;
+      }
     }
     render();
     closeModal();
   } catch(err) {
+    _negCreatingLead = false;
     alert('Erro ao salvar lead. Verifique sua conexão e tente novamente.');
   } finally {
     saveBtn.disabled = false;
@@ -4077,52 +4087,21 @@ function filterNegLeads(query) {
   }).join('');
 }
 
-function _negQuickLeadForm(preNome) {
-  var list = document.getElementById('negLeadList');
-  list.innerHTML =
-    '<div style="padding:12px 14px;border-top:1px solid #e2e8f0">' +
-      '<div style="font-size:12px;font-weight:700;color:#2563eb;margin-bottom:10px">➕ Novo Lead</div>' +
-      '<div style="display:flex;flex-direction:column;gap:8px">' +
-        '<input id="_qlEmpresa" placeholder="Empresa *" style="padding:7px 10px;border:1px solid #e2e8f0;border-radius:7px;font-size:13px;outline:none" value="' + esc(preNome) + '" />' +
-        '<input id="_qlNome"    placeholder="Nome do contato" style="padding:7px 10px;border:1px solid #e2e8f0;border-radius:7px;font-size:13px;outline:none" />' +
-        '<input id="_qlWA"     placeholder="WhatsApp" style="padding:7px 10px;border:1px solid #e2e8f0;border-radius:7px;font-size:13px;outline:none" />' +
-        '<div style="display:flex;gap:8px;margin-top:2px">' +
-          '<button onclick="_negQuickLeadSave()" style="flex:1;padding:8px;background:#2563eb;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer">Criar e selecionar</button>' +
-          '<button onclick="filterNegLeads(\'\')" style="padding:8px 14px;background:#f1f5f9;color:#64748b;border:none;border-radius:7px;font-size:13px;cursor:pointer">Cancelar</button>' +
-        '</div>' +
-        '<div id="_qlErr" style="color:#dc2626;font-size:12px;display:none"></div>' +
-      '</div>' +
-    '</div>';
-  setTimeout(function(){ var el = document.getElementById('_qlEmpresa'); if (el) el.focus(); }, 50);
-}
+var _negCreatingLead = false; // flag: modal de lead aberto pelo fluxo de novo negócio
 
-async function _negQuickLeadSave() {
-  var empresa = (document.getElementById('_qlEmpresa').value || '').trim();
-  var nome    = (document.getElementById('_qlNome').value || '').trim();
-  var wa      = (document.getElementById('_qlWA').value || '').trim();
-  var errEl   = document.getElementById('_qlErr');
-  if (!empresa) { errEl.textContent = 'Empresa é obrigatória.'; errEl.style.display = ''; return; }
-  var dup = leads.find(function(l){ return l.empresa && l.empresa.toLowerCase() === empresa.toLowerCase(); });
-  if (dup) { errEl.textContent = 'Empresa já cadastrada. Selecione-a na busca.'; errEl.style.display = ''; filterNegLeads(empresa); return; }
-  var btn = document.querySelector('button[onclick="_negQuickLeadSave()"]');
-  if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
-  try {
-    var session = getSession();
-    var newLead = { id: generateId(), createdAt: Date.now(), status: 'Novo', empresa: strToUpper(empresa), nome: strToTitleCase(nome), whatsapp: wa, origem: '', cidade: '', estado: '', porte: '', tags: '', anotacao: '', email: '', cargo: '' };
-    var saved   = await insertLead(newLead);
-    var criadoPor = session ? session.nome : '—';
-    setLeadExtra(saved.id, { tipo: 'Provedor', criadoPor: criadoPor });
-    saved.tipo = 'Provedor'; saved.criadoPor = criadoPor;
-    leads.push(saved);
-    selectNegLead(saved.id);
-  } catch(err) {
-    var errEl2 = document.getElementById('_qlErr');
-    if (errEl2) { errEl2.textContent = 'Erro ao salvar. Tente novamente.'; errEl2.style.display = ''; }
-    if (btn) { btn.disabled = false; btn.textContent = 'Criar e selecionar'; }
-  }
+function _negQuickLeadForm(preNome) {
+  _negCreatingLead = true;
+  closeNovaNegocioModal(); // fecha modal do negócio temporariamente
+  leadForm.reset();
+  document.getElementById('leadId').value = '';
+  clearErrors();
+  modalTitle.textContent = 'Novo Lead';
+  saveBtn.textContent = 'Salvar Lead';
+  setTipo('Provedor');
+  if (preNome) document.getElementById('empresa').value = preNome;
+  openModal();
 }
 window._negQuickLeadForm = _negQuickLeadForm;
-window._negQuickLeadSave = _negQuickLeadSave;
 
 function selectNegLead(id) {
   var lead = leads.find(function(l){ return l.id === id; });
