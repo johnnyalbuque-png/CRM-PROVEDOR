@@ -1902,6 +1902,7 @@
     </button>
     <span class="detail-title" id="detailEmpresa"></span>
     <div style="display:flex;gap:8px">
+      <button class="btn btn-ghost btn-sm" id="detailDeslancarBtn" style="display:none;font-size:12px;color:#dc2626" title="Remover lançamento do financeiro">↩️ Deslançar</button>
       <button class="btn btn-ghost btn-sm" id="detailCorrigirPLBtn" style="display:none;font-size:12px;color:#6366f1" title="Reprocessar atribuição P&L de eventos">🔄 Corrigir P&L</button>
       <button class="btn btn-outline" id="detailPropostaBtn">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px">
@@ -3230,15 +3231,15 @@ function openDetail(id, negId) {
   var neg  = negId ? negs.find(function(x){ return x.id === negId; }) : negs[0];
   renderDetailComments(neg || null);
 
-  // Botão Corrigir P&L: só aparece quando o negócio já foi lançado no financeiro
+  // Botão Corrigir P&L e Deslançar: só aparecem quando o negócio já foi lançado no financeiro
   var plBtn = document.getElementById('detailCorrigirPLBtn');
-  if (plBtn) {
-    if (neg && neg.lancadoPropostaId) {
-      plBtn.style.display = '';
-      plBtn.onclick = function(){ abrirCorrigirPL(neg.id); };
-    } else {
-      plBtn.style.display = 'none';
-    }
+  var dlBtn = document.getElementById('detailDeslancarBtn');
+  if (neg && neg.lancadoPropostaId) {
+    if (plBtn) { plBtn.style.display = ''; plBtn.onclick = function(){ abrirCorrigirPL(neg.id); }; }
+    if (dlBtn) { dlBtn.style.display = ''; dlBtn.onclick = function(){ deslancarFinanceiro(neg.id); }; }
+  } else {
+    if (plBtn) plBtn.style.display = 'none';
+    if (dlBtn) dlBtn.style.display = 'none';
   }
 
   document.getElementById('detailOverlay').classList.add('open');
@@ -6607,6 +6608,41 @@ function _resolvePropostaEventoId(p) {
   }
   return '';
 }
+
+function deslancarFinanceiro(negId) {
+  var negocios = loadNegocios();
+  var neg = negocios.find(function(x){ return x.id === negId; });
+  if (!neg || !neg.lancadoPropostaId) return;
+  var propostas = loadPropostas();
+  var p = propostas.find(function(x){ return x.id === neg.lancadoPropostaId; });
+  var propNum = p ? p.numero : '';
+  if (!confirm('⚠️ Deslançar o financeiro do negócio "' + (propNum ? 'Proposta ' + propNum : '') + '"?\n\nIsso vai remover todas as receitas e registros P&L gerados por este lançamento. Esta ação não pode ser desfeita.')) return;
+
+  // Remove todas as receitas vinculadas a este lançamento (observacao = 'Proposta XXX' e leadId)
+  var receitas = loadReceita();
+  var obs = propNum ? 'Proposta ' + propNum : null;
+  var novasReceitas = receitas.filter(function(r) {
+    if (r.leadId !== neg.leadId) return true;
+    if (obs && r.observacao === obs) return false;
+    return true;
+  });
+  saveReceita2(novasReceitas);
+
+  // Limpa lancadoPropostaId do negócio
+  var nIdx = negocios.findIndex(function(x){ return x.id === negId; });
+  if (nIdx !== -1) { delete negocios[nIdx].lancadoPropostaId; saveNegocios(negocios); }
+
+  // Limpa negocioId da proposta para que ela volte a aparecer no picker
+  if (p) {
+    var pIdx = propostas.findIndex(function(x){ return x.id === p.id; });
+    if (pIdx !== -1) { delete propostas[pIdx].negocioId; savePropostas(propostas); }
+  }
+
+  closeDetail();
+  renderKanban();
+  alert('✅ Lançamento removido do financeiro com sucesso.');
+}
+window.deslancarFinanceiro = deslancarFinanceiro;
 
 function _confirmarLancarProposta(p, negId) {
   var lead     = leads.find(function(l){ return l.id === p.leadId; }) || {};
